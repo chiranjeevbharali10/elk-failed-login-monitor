@@ -8,3 +8,6 @@ __pycache__/
 
 # Private notes about problems faced while building (kept local)
 PROBLEMS_FACED.md
+
+# Supporting docs (diagram, talking points, guides) kept local, not published
+docs/
