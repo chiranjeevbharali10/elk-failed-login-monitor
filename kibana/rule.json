@@ -1,0 +1,53 @@
+{
+  "name": "SSH brute force: more than 20 failed logins from one IP in 5 minutes",
+  "rule_type_id": ".es-query",
+  "consumer": "stackAlerts",
+  "tags": ["ssh", "brute-force", "T1110"],
+  "schedule": { "interval": "1m" },
+  "params": {
+    "searchType": "esQuery",
+    "index": ["auth-logs-*"],
+    "timeField": "@timestamp",
+    "esQuery": "{\n  \"query\": {\n    \"bool\": {\n      \"filter\": [ { \"term\": { \"tags\": \"failed_login\" } } ]\n    }\n  }\n}",
+    "size": 10,
+    "aggType": "count",
+    "groupBy": "top",
+    "termField": "source.ip",
+    "termSize": 10,
+    "thresholdComparator": ">",
+    "threshold": [20],
+    "timeWindowSize": 5,
+    "timeWindowUnit": "m",
+    "excludeHitsFromPreviousRun": false
+  },
+  "actions": [
+    {
+      "id": "3c1a9f4e-5b6d-4c2e-8f7a-1d2e3f4a5b01",
+      "group": "query matched",
+      "frequency": { "summary": false, "notify_when": "onActionGroupChange", "throttle": null },
+      "params": {
+        "level": "warn",
+        "message": "SSH BRUTE FORCE ALERT - source IP {{alert.id}}: {{context.value}} failed logins in the last 5 minutes (threshold > 20). Rule: {{rule.name}}"
+      }
+    },
+    {
+      "id": "3c1a9f4e-5b6d-4c2e-8f7a-1d2e3f4a5b02",
+      "group": "query matched",
+      "frequency": { "summary": false, "notify_when": "onActionGroupChange", "throttle": null },
+      "params": {
+        "documents": [
+          {
+            "rule_name": "{{rule.name}}",
+            "rule_id": "{{rule.id}}",
+            "alert_id": "{{alert.id}}",
+            "source_ip": "{{alert.id}}",
+            "failed_count": "{{context.value}}",
+            "threshold": 20,
+            "window": "5m",
+            "message": "{{context.conditions}}"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -13,7 +13,8 @@ Checks
   6. Kibana objects exist (data view, dashboard, alert rule) - if kibana-setup ran
 
 Exit code 0 = all checks passed.
-Note: run it soon after generating data and BEFORE --live mode adds more lines.
+Only documents up to generated_at_utc are compared, so lines added later by
+--live mode do not break the checks.
 """
 import base64, json, sys, urllib.request
 from pathlib import Path
@@ -34,6 +35,7 @@ def call(url, body=None, kibana=False):
 
 ES, KB = "http://localhost:9200", "http://localhost:5601"
 truth = json.loads((ROOT / "logs" / "ground_truth.json").read_text())
+HIST = {"range": {"@timestamp": {"lte": truth["generated_at_utc"]}}}   # ignore --live lines
 ok = True
 
 
@@ -46,7 +48,7 @@ def check(name, cond, detail=""):
 health = call(f"{ES}/_cluster/health")["status"]
 check("cluster health is green/yellow", health in ("green", "yellow"), health)
 
-docs = call(f"{ES}/auth-logs-*/_count")["count"]
+docs = call(f"{ES}/auth-logs-*/_count", {"query": HIST})["count"]
 check("document count matches generator", docs == truth["expected_documents_in_elasticsearch"],
       f"es={docs} expected={truth['expected_documents_in_elasticsearch']}")
 
@@ -54,7 +56,7 @@ bad = call(f"{ES}/auth-logs-*/_count", {"query": {"term": {"tags": "_grokparsefa
 check("no grok parse failures", bad == 0, f"{bad} unparsed")
 
 res = call(f"{ES}/auth-logs-*/_search", {
-    "size": 0, "query": {"term": {"tags": "failed_login"}},
+    "size": 0, "query": {"bool": {"filter": [{"term": {"tags": "failed_login"}}, HIST]}},
     "aggs": {"by_ip": {"terms": {"field": "source.ip", "size": 500}}}})
 total = res["hits"]["total"]["value"]
 check("total failed logins match", total == truth["total_failed_logins"],

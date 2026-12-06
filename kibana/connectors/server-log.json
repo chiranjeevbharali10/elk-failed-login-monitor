@@ -1,0 +1,6 @@
+{
+  "name": "Kibana server log (SSH alerts)",
+  "connector_type_id": ".server-log",
+  "config": {},
+  "secrets": {}
+}

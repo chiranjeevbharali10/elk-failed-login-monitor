@@ -1,0 +1,15 @@
+{
+  "description": "SOC Tier-1 analyst: read the auth logs, use Discover/dashboards, create and manage alert rules.",
+  "elasticsearch": {
+    "cluster": [],
+    "indices": [ { "names": ["auth-logs-*", "failed-login-alerts"], "privileges": ["read", "view_index_metadata"] } ]
+  },
+  "kibana": [ {
+    "base": [],
+    "feature": {
+      "discover": ["all"], "dashboard": ["all"], "visualize": ["all"], "maps": ["read"],
+      "stackAlerts": ["all"], "actions": ["read"], "dev_tools": ["read"]
+    },
+    "spaces": ["default"]
+  } ]
+}

@@ -1,0 +1,8 @@
+{
+  "description": "Manager / auditor: view dashboards only. Cannot edit, cannot see raw Discover, cannot touch alerts.",
+  "elasticsearch": {
+    "cluster": [],
+    "indices": [ { "names": ["auth-logs-*", "failed-login-alerts"], "privileges": ["read"] } ]
+  },
+  "kibana": [ { "base": [], "feature": { "dashboard": ["read"] }, "spaces": ["default"] } ]
+}
