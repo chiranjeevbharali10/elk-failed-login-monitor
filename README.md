@@ -52,8 +52,9 @@ show them on a dashboard, and raise an alert when one source IP fails too often 
 - **a compromise**: 60 failures, then a successful login as `deploy` and a suspicious `wget`, about 2.8 h ago
 - CRON and systemd-logind noise, which must be filtered out
 
-The data is reproducible (`--seed`). The generator also writes `logs/ground_truth.json`
-with the exact expected counts, so the parsing can be **proven** correct.
+The scenarios are fixed by `--seed`, but timestamps are relative to *now*, so the exact line counts differ a
+little between runs. That's why the generator also writes `logs/ground_truth.json` with the exact expected
+counts for *this* run, so the parsing can be **proven** correct every time.
 
 ---
 
@@ -190,7 +191,7 @@ The pipeline is `logstash/pipeline/auth.conf`. Each step is commented in the fil
    **GeoIP** (country, city, location) and **ASN** (the hosting network, e.g. "Chinanet").
 7. **Fingerprint** the line, file path and offset to create the document `_id`, which makes ingest idempotent.
 
-**Verification result** on the sample data:
+**Verification result** on one sample run (another run gives slightly different numbers, always matching its own ground truth; a fresh clone gave 2,952 / 808, also all PASS):
 
 | Check | Elasticsearch | Ground truth |
 |---|---|---|
