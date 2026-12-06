@@ -1,0 +1,138 @@
+# ---------------------------------------------------------------------------
+# Local ELK lab for SSH failed-login monitoring.
+#
+# Data flow:   logs/*/auth.log -> Filebeat -> Logstash -> Elasticsearch -> Kibana
+#
+# Start-up order (enforced with depends_on + healthchecks):
+#   1. es01           Elasticsearch single node, security ON
+#   2. setup          one-shot: passwords, ILM policy, index template, roles, users
+#   3. kibana         UI + alerting engine
+#   4. logstash       parses and enriches the auth logs
+#   5. filebeat       tails the log files and ships them to Logstash
+#   6. kibana-setup   one-shot: data views, dashboard, connectors, alert rule
+# ---------------------------------------------------------------------------
+name: elk-failed-login-monitor
+
+services:
+  es01:
+    image: docker.elastic.co/elasticsearch/elasticsearch:${STACK_VERSION}
+    container_name: es01
+    environment:
+      - node.name=es01
+      - cluster.name=auth-monitoring
+      # One node is enough for a laptop lab. In production: 3+ master-eligible nodes.
+      - discovery.type=single-node
+      - ELASTIC_PASSWORD=${ELASTIC_PASSWORD}
+      # Security ON: needed for users/roles AND for Kibana alerting (uses API keys).
+      - xpack.security.enabled=true
+      # TLS is OFF on HTTP only to keep the local lab simple. Production: enable TLS.
+      - xpack.security.http.ssl.enabled=false
+      - xpack.security.transport.ssl.enabled=false
+      - xpack.license.self_generated.type=basic
+      - bootstrap.memory_lock=true
+      - ES_JAVA_OPTS=${ES_JAVA_OPTS}
+    ulimits:
+      memlock: { soft: -1, hard: -1 }
+    volumes:
+      - esdata:/usr/share/elasticsearch/data
+    ports:
+      - "9200:9200"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s -u elastic:${ELASTIC_PASSWORD} http://localhost:9200/_cluster/health | grep -qE '\"status\":\"(green|yellow)\"'"]
+      interval: 10s
+      timeout: 10s
+      retries: 60
+
+  setup:
+    # Re-uses the ES image because it already contains bash + curl.
+    image: docker.elastic.co/elasticsearch/elasticsearch:${STACK_VERSION}
+    container_name: setup
+    depends_on:
+      es01: { condition: service_healthy }
+    environment:
+      - ELASTIC_PASSWORD=${ELASTIC_PASSWORD}
+      - KIBANA_SYSTEM_PASSWORD=${KIBANA_SYSTEM_PASSWORD}
+      - LOGSTASH_WRITER_PASSWORD=${LOGSTASH_WRITER_PASSWORD}
+      - ANALYST_PASSWORD=${ANALYST_PASSWORD}
+      - VIEWER_PASSWORD=${VIEWER_PASSWORD}
+    volumes:
+      - ./setup:/setup:ro
+    entrypoint: ["bash", "/setup/setup.sh"]
+    restart: "no"
+
+  kibana:
+    image: docker.elastic.co/kibana/kibana:${STACK_VERSION}
+    container_name: kibana
+    depends_on:
+      setup: { condition: service_completed_successfully }
+    environment:
+      - SERVERNAME=kibana
+      - ELASTICSEARCH_HOSTS=http://es01:9200
+      - ELASTICSEARCH_USERNAME=kibana_system
+      - ELASTICSEARCH_PASSWORD=${KIBANA_SYSTEM_PASSWORD}
+      # Encryption keys: alerting rules and connectors are stored encrypted.
+      - XPACK_ENCRYPTEDSAVEDOBJECTS_ENCRYPTIONKEY=${KIBANA_ENCRYPTION_KEY}
+      - XPACK_SECURITY_ENCRYPTIONKEY=${KIBANA_ENCRYPTION_KEY}
+      - XPACK_REPORTING_ENCRYPTIONKEY=${KIBANA_ENCRYPTION_KEY}
+      - TELEMETRY_OPTIN=false
+    volumes:
+      - kibanadata:/usr/share/kibana/data
+    ports:
+      - "5601:5601"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s -u elastic:${ELASTIC_PASSWORD} http://localhost:5601/api/status | grep -q '\"level\":\"available\"'"]
+      interval: 10s
+      timeout: 10s
+      retries: 90
+
+  logstash:
+    image: docker.elastic.co/logstash/logstash:${STACK_VERSION}
+    container_name: logstash
+    depends_on:
+      setup: { condition: service_completed_successfully }
+    environment:
+      - LS_JAVA_OPTS=${LS_JAVA_OPTS}
+      - ES_HOST=http://es01:9200
+      - LOGSTASH_WRITER_PASSWORD=${LOGSTASH_WRITER_PASSWORD}
+    volumes:
+      - ./logstash/config/logstash.yml:/usr/share/logstash/config/logstash.yml:ro
+      - ./logstash/pipeline:/usr/share/logstash/pipeline:ro
+    ports:
+      - "5044:5044"   # Beats input
+      - "9600:9600"   # Logstash monitoring API (pipeline stats)
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s http://localhost:9600/_node/pipelines | grep -q auth"]
+      interval: 10s
+      timeout: 10s
+      retries: 60
+
+  filebeat:
+    image: docker.elastic.co/beats/filebeat:${STACK_VERSION}
+    container_name: filebeat
+    user: root
+    depends_on:
+      logstash: { condition: service_healthy }
+    # --strict.perms=false: Windows/Mac bind mounts make the config look world-writable.
+    command: ["filebeat", "-e", "--strict.perms=false"]
+    volumes:
+      - ./filebeat/filebeat.yml:/usr/share/filebeat/filebeat.yml:ro
+      - ./logs:/logs:ro
+      - filebeatdata:/usr/share/filebeat/data   # registry = "how far have I read each file"
+
+  kibana-setup:
+    image: docker.elastic.co/elasticsearch/elasticsearch:${STACK_VERSION}
+    container_name: kibana-setup
+    depends_on:
+      kibana: { condition: service_healthy }
+    environment:
+      - ELASTIC_PASSWORD=${ELASTIC_PASSWORD}
+    volumes:
+      - ./setup:/setup:ro
+      - ./kibana:/kibana:ro
+    entrypoint: ["bash", "/setup/kibana-setup.sh"]
+    restart: "no"
+
+volumes:
+  esdata:
+  kibanadata:
+  filebeatdata:

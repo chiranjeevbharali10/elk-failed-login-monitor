@@ -1,0 +1,9 @@
+# Shell scripts run inside Linux containers: they MUST keep LF line endings,
+# otherwise bash fails with "$'\r': command not found".
+*.sh   text eol=lf
+*.conf text eol=lf
+*.yml  text eol=lf
+*.json text eol=lf
+*.ndjson text eol=lf
+*.py   text eol=lf
+*.png  binary

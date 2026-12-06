@@ -1,0 +1,7 @@
+# Real secrets live in .env (copied from .env.example) - never commit it
+.env
+# Generated sample logs (re-create with generator/generate_logs.py)
+logs/*
+!logs/.gitkeep
+__pycache__/
+*.pyc
