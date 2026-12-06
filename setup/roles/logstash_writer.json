@@ -1,0 +1,10 @@
+{
+  "cluster": ["monitor"],
+  "indices": [
+    {
+      "names": ["auth-logs-*"],
+      "privileges": ["create_index", "write", "view_index_metadata"]
+    }
+  ],
+  "metadata": { "purpose": "Least privilege: Logstash can only create and write auth-logs-* indices, nothing else." }
+}

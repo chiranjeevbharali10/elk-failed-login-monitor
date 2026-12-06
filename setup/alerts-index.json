@@ -1,0 +1,16 @@
+{
+  "settings": { "number_of_shards": 1, "number_of_replicas": 0 },
+  "mappings": {
+    "properties": {
+      "@timestamp":   { "type": "date" },
+      "rule_name":    { "type": "keyword" },
+      "rule_id":      { "type": "keyword" },
+      "alert_id":     { "type": "keyword" },
+      "source_ip":    { "type": "keyword" },
+      "failed_count": { "type": "long" },
+      "threshold":    { "type": "long" },
+      "window":       { "type": "keyword" },
+      "message":      { "type": "text" }
+    }
+  }
+}

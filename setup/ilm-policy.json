@@ -1,0 +1,11 @@
+{
+  "policy": {
+    "_meta": {
+      "description": "Auth logs are written to one index per day (auth-logs-YYYY.MM.dd). Keep them 30 days, then delete automatically so the disk never fills up."
+    },
+    "phases": {
+      "hot":    { "min_age": "0ms", "actions": { "set_priority": { "priority": 100 } } },
+      "delete": { "min_age": "30d", "actions": { "delete": {} } }
+    }
+  }
+}
