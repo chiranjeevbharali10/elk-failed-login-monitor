@@ -1,0 +1,158 @@
+# =============================================================================
+# Elasticsearch queries for the SSH failed-login lab
+# Paste into Kibana -> Dev Tools -> Console and run each one with Ctrl+Enter.
+# (Run all of them non-interactively with:  python scripts/run_queries.py)
+# =============================================================================
+
+# 1. How many failed logins in the last 24 hours?
+GET auth-logs-*/_count
+{
+  "query": {
+    "bool": {
+      "filter": [
+        { "term":  { "tags": "failed_login" } },
+        { "range": { "@timestamp": { "gte": "now-24h" } } }
+      ]
+    }
+  }
+}
+
+# 2. Failed logins per hour (the data behind the "over time" chart)
+GET auth-logs-*/_search
+{
+  "size": 0,
+  "query": { "bool": { "filter": [
+    { "term":  { "tags": "failed_login" } },
+    { "range": { "@timestamp": { "gte": "now-24h" } } } ] } },
+  "aggs": {
+    "per_hour": { "date_histogram": { "field": "@timestamp", "fixed_interval": "1h" } }
+  }
+}
+
+# 3. Top 10 source IPs, with their country and the usernames they tried
+GET auth-logs-*/_search
+{
+  "size": 0,
+  "query": { "term": { "tags": "failed_login" } },
+  "aggs": {
+    "top_ips": {
+      "terms": { "field": "source.ip", "size": 10 },
+      "aggs": {
+        "country":   { "terms": { "field": "source.geo.country_name", "size": 1 } },
+        "usernames": { "terms": { "field": "user.name", "size": 5 } },
+        "distinct_users": { "cardinality": { "field": "user.name" } }
+      }
+    }
+  }
+}
+
+# 4. BRUTE FORCE: which IPs had more than 20 failures inside any 5-minute window?
+#    (Same logic as the Kibana alert, but over the whole 24h history.)
+GET auth-logs-*/_search
+{
+  "size": 0,
+  "query": { "term": { "tags": "failed_login" } },
+  "aggs": {
+    "by_ip": {
+      "terms": { "field": "source.ip", "size": 50 },
+      "aggs": {
+        "per_5m": {
+          "date_histogram": { "field": "@timestamp", "fixed_interval": "5m", "min_doc_count": 1 }
+        },
+        "worst_5m": { "max_bucket": { "buckets_path": "per_5m>_count" } },
+        "only_bruteforcers": {
+          "bucket_selector": {
+            "buckets_path": { "peak": "worst_5m" },
+            "script": "params.peak > 20"
+          }
+        }
+      }
+    }
+  }
+}
+
+# 5. POSSIBLE COMPROMISE: external IPs with failed logins AND at least one success
+GET auth-logs-*/_search
+{
+  "size": 0,
+  "query": { "bool": { "filter": [
+    { "term":  { "source.ip_type": "external" } },
+    { "terms": { "event.outcome": [ "failure", "success" ] } } ] } },
+  "aggs": {
+    "by_ip": {
+      "terms": { "field": "source.ip", "size": 100 },
+      "aggs": {
+        "failures":  { "filter": { "term": { "event.outcome": "failure" } } },
+        "successes": { "filter": { "term": { "event.outcome": "success" } },
+                       "aggs": { "users": { "terms": { "field": "user.name" } } } },
+        "failed_then_succeeded": {
+          "bucket_selector": {
+            "buckets_path": { "f": "failures>_count", "s": "successes>_count" },
+            "script": "params.f > 0 && params.s > 0"
+          }
+        }
+      }
+    }
+  }
+}
+
+# 6. PASSWORD SPRAYING: 15-minute windows where many different IPs failed
+#    (each IP stays under the per-IP threshold, but together they stand out)
+GET auth-logs-*/_search
+{
+  "size": 0,
+  "query": { "term": { "tags": "failed_login" } },
+  "aggs": {
+    "per_15m": {
+      "date_histogram": { "field": "@timestamp", "fixed_interval": "15m", "min_doc_count": 1 },
+      "aggs": {
+        "distinct_ips": { "cardinality": { "field": "source.ip" } },
+        "many_ips": {
+          "bucket_selector": {
+            "buckets_path": { "ips": "distinct_ips" },
+            "script": "params.ips >= 5"
+          }
+        }
+      }
+    }
+  }
+}
+
+# 7. Usernames that do not exist on the servers (dictionary attack wordlist)
+GET auth-logs-*/_search
+{
+  "size": 0,
+  "query": { "bool": { "filter": [
+    { "term": { "tags": "failed_login" } },
+    { "term": { "ssh.invalid_user": true } } ] } },
+  "aggs": { "invalid_users": { "terms": { "field": "user.name", "size": 20 } } }
+}
+
+# 8. What did the attacker do after logging in? (sudo commands on the compromised host)
+GET auth-logs-*/_search
+{
+  "size": 5,
+  "sort": [ { "@timestamp": "asc" } ],
+  "_source": [ "@timestamp", "host.name", "user.name", "sudo.command" ],
+  "query": { "bool": { "filter": [
+    { "term": { "event.action": "sudo_command" } },
+    { "term": { "user.name": "deploy" } },
+    { "wildcard": { "sudo.command": "*wget*" } } ] } }
+}
+
+# 9. Data-quality check: lines Logstash could not parse (should be 0)
+GET auth-logs-*/_count
+{
+  "query": { "term": { "tags": "_grokparsefailure" } }
+}
+
+# 10. The same "top attackers" question in ES|QL (Elastic's piped query language)
+#     Note: we filter on event.action, not tags. "tags" is multi-valued and in
+#     ES|QL a comparison like  tags == "x"  returns null for multi-valued fields.
+POST _query?format=txt
+{
+  "query": "FROM auth-logs-* | WHERE event.action == \"ssh_login_failed\" | STATS failures = COUNT(*), users = COUNT_DISTINCT(user.name) BY source.ip | SORT failures DESC | LIMIT 10"
+}
+
+# 11. Mapping check: source.ip must be type "ip", location must be "geo_point"
+GET auth-logs-*/_mapping/field/source.ip,source.geo.location
