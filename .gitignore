@@ -9,5 +9,5 @@ __pycache__/
 # Private notes about problems faced while building (kept local)
 PROBLEMS_FACED.md
 
-# Supporting docs (diagram, talking points, guides) kept local, not published
-docs/
+# Diagram generator script kept local (the .drawio file is the editable source)
+docs/make_architecture_diagram.py
