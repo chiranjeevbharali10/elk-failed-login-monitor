@@ -1,0 +1,30 @@
+# ---------------------------------------------------------------------------
+# Filebeat = lightweight shipper that runs on every server in real life.
+# Here one container tails the three hosts' auth.log files (mounted at /logs).
+# It only SHIPS lines; all parsing happens centrally in Logstash.
+# ---------------------------------------------------------------------------
+filebeat.inputs:
+  - type: filestream
+    id: ssh-auth-logs                       # unique id -> its own read-position registry
+    paths:
+      - /logs/*/auth.log
+    # Identify files by a hash of their first bytes instead of the inode.
+    # Inodes are unreliable on Docker Desktop bind mounts (Windows/macOS).
+    prospector.scanner.fingerprint.enabled: true
+    file_identity.fingerprint: ~
+    prospector.scanner.check_interval: 2s   # look for new files/lines every 2s
+    fields:
+      log_type: ssh_auth
+    fields_under_root: false
+
+processors:
+  # Fields we don't need downstream (keeps documents small).
+  - drop_fields:
+      fields: ["agent", "ecs", "input"]
+      ignore_missing: true
+
+output.logstash:
+  hosts: ["logstash:5044"]
+
+logging.level: info
+logging.to_stderr: true

@@ -1,0 +1,3 @@
+# One named pipeline. Several pipelines (e.g. one per log type) would go here.
+- pipeline.id: auth
+  path.config: "/usr/share/logstash/pipeline/auth.conf"

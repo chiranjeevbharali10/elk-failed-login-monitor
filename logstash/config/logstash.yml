@@ -1,0 +1,4 @@
+http.host: "0.0.0.0"              # expose the monitoring API on :9600
+pipeline.ecs_compatibility: v8    # use Elastic Common Schema field names
+xpack.monitoring.enabled: false   # no separate monitoring cluster in the lab
+log.level: info
