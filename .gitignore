@@ -5,3 +5,6 @@ logs/*
 !logs/.gitkeep
 __pycache__/
 *.pyc
+
+# Private notes about problems faced while building (kept local)
+PROBLEMS_FACED.md
